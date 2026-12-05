@@ -1,0 +1,168 @@
+name: Follow upstream Winc releases
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Test a new upstream tag without moving branches or releasing
+        type: boolean
+        default: true
+  push:
+    branches: [dev]
+    paths: [.github/workflows/personal-upstream-sync.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winc-upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: https://github.com/DEEIX-AI/Winc.git
+  BASELINE: v0.2.441
+  PERSONAL_REF: refs/heads/personal/macos
+
+jobs:
+  detect:
+    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.release.outputs.build }}
+      tag: ${{ steps.release.outputs.tag }}
+      source: ${{ steps.release.outputs.source }}
+      base: ${{ steps.release.outputs.base }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: personal/macos
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        name: Find a newer official stable release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(curl -fsSL --retry 3 --max-time 30 https://api.github.com/repos/DEEIX-AI/Winc/releases/latest |
+            jq -er 'select(.prerelease == false and .draft == false) | .tag_name')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$tag" == "$BASELINE" ]] || [[ "$(printf '%s\n' "$BASELINE" "$tag" | sort -V | tail -1)" != "$tag" ]]; then
+            echo "No newer upstream release: $tag (baseline $BASELINE)."
+            exit 0
+          fi
+          git fetch --no-tags "$UPSTREAM" "refs/tags/$tag"
+          source="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          if git merge-base --is-ancestor "$source" HEAD; then
+            echo "$tag is already in personal/macos."
+            exit 0
+          fi
+          {
+            echo "build=true"
+            echo "tag=$tag"
+            echo "source=$source"
+            echo "base=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: detect
+    if: needs.detect.outputs.build == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      tree: ${{ steps.merge.outputs.tree }}
+    env:
+      RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+      RELEASE_SHA: ${{ needs.detect.outputs.source }}
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: merge
+        name: Merge the pinned release without moving any branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "$UPSTREAM" "refs/tags/$RELEASE_TAG"
+          [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$RELEASE_SHA" ]]
+          git -c user.name=winc-sync -c user.email=actions@users.noreply.github.com merge --no-commit --no-ff "$RELEASE_SHA"
+          git diff --cached --quiet -- .github/workflows .github/personal-macos ||
+            { echo "::error::This tag changes CI or signing files; a maintainer must review the merge."; exit 1; }
+          git diff --cached --check
+          echo "tree=$(git write-tree)" >> "$GITHUB_OUTPUT"
+      - name: Validate icons and Apple silicon build
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == arm64 ]]
+          rustup toolchain install
+          node --test .github/personal-macos/feed.test.mjs
+          cargo test --locked -p winc-app icon_theme
+          cargo build --locked --release -p winc -p winc-pty
+
+  promote:
+    needs: [detect, verify]
+    if: needs.verify.result == 'success' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    env:
+      RELEASE_TAG: ${{ needs.detect.outputs.tag }}
+      RELEASE_SHA: ${{ needs.detect.outputs.source }}
+      BASE: ${{ needs.detect.outputs.base }}
+      VERIFIED_TREE: ${{ needs.verify.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.base }}
+          fetch-depth: 0
+      - name: Push only the verified merge
+        id: promote
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "$UPSTREAM" "refs/tags/$RELEASE_TAG"
+          [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$RELEASE_SHA" ]]
+          [[ "$(git ls-remote origin "$PERSONAL_REF" | cut -f1)" == "$BASE" ]]
+          git -c user.name=winc-sync -c user.email=actions@users.noreply.github.com merge --no-commit --no-ff "$RELEASE_SHA"
+          [[ "$(git write-tree)" == "$VERIFIED_TREE" ]]
+          git -c user.name=winc-sync -c user.email=actions@users.noreply.github.com commit -m "Merge upstream Winc $RELEASE_TAG"
+          git push origin "HEAD:$PERSONAL_REF"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Explicitly dispatch the signed personal release build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_HEAD: ${{ steps.promote.outputs.head }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/personal-macos.yml/dispatches" \
+            -f ref=personal/macos -F 'inputs[publish]=true' \
+            -f "inputs[expected_sha]=$VERIFIED_HEAD" -f "inputs[upstream_tag]=$RELEASE_TAG"
+
+  verify-dispatch:
+    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/dev' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the GitHub token can route a read-only dispatch to personal/macos
+        shell: bash
+        run: |
+          set -euo pipefail
+          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/personal/macos" --jq '.object.sha')"
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/personal-macos.yml/dispatches" \
+            -f ref=personal/macos -F 'inputs[routing_only]=true' -f "inputs[expected_sha]=$head"
