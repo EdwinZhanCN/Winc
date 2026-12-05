@@ -184,6 +184,7 @@ impl Setting {
             | Setting::GitLogPlacement
             | Setting::GitPullMode
             | Setting::AiProtocol
+            | Setting::IconTheme
             | Setting::Keymap => SettingControl::Choice,
             Setting::AddLanguage
             | Setting::AddFixLanguage
@@ -193,7 +194,8 @@ impl Setting {
             | Setting::ImportTheme
             | Setting::SaveTheme
             | Setting::ReplaceTheme
-            | Setting::CancelTheme => SettingControl::Action,
+            | Setting::CancelTheme
+            | Setting::ImportIconTheme => SettingControl::Action,
             Setting::KeySearch => SettingControl::Search,
             Setting::Version => SettingControl::Product,
             Setting::ThemePreview => SettingControl::Preview,

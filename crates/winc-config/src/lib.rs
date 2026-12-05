@@ -18,7 +18,7 @@ pub use config::{
     CursorStyle, FolderDrop, Imported, LogPlacement, LspServer, OptionAsMeta, OutlinePosition,
     PullMode, RenderWhitespace, Saved, SearchStyle, SmoothCaret, SplitPosition, TerminalRightClick,
     TextWidth, ThemeChoice, TreeSortOrder, VimClipboard, VimMapMode, VimMapping, WorktreeOpen,
-    config_path, export_config, import_config, project_config_path, themes_dir,
+    config_path, export_config, icon_themes_dir, import_config, project_config_path, themes_dir,
 };
 pub use font::{FontRequest, font_list, resolve_font, resolve_font_list};
 pub use json::Json;

@@ -1,0 +1,60 @@
+name: Personal macOS build
+
+on:
+  push:
+    branches: [personal/macos]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple-silicon:
+    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/personal/macos'
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      WINC_UPDATE_CHANNELS: ""
+      WINC_UPDATE_PUBLIC_KEY: ""
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install repository Rust toolchain
+        run: rustup toolchain install
+      - name: Validate icon theme support
+        run: cargo test --locked -p winc-app icon_theme
+      - name: Bundle Apple silicon app and disk image
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -m)" == arm64 ]]
+          target=aarch64-apple-darwin
+          rustup target add "$target"
+          cargo build --locked --release --target "$target" -p winc -p winc-pty
+          cargo xtask server linux darwin
+          cargo xtask app --target "$target" --no-build
+          app="target/$target/release/bundle/winc.app"
+          [[ "$(lipo -archs "$app/Contents/MacOS/winc")" == arm64 ]]
+          [[ "$(lipo -archs "$app/Contents/MacOS/winc-pty")" == arm64 ]]
+          codesign --verify --deep --strict "$app"
+          if /usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$app/Contents/Info.plist" >/dev/null 2>&1; then
+            echo "::error::Personal builds must not inherit the upstream update feed."
+            exit 1
+          fi
+          mkdir -p dist
+          cargo xtask dmg --app "$app" --output "$PWD/dist/Winc-personal-macos-arm64.dmg"
+          hdiutil verify dist/Winc-personal-macos-arm64.dmg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Winc-personal-macos-arm64
+          path: dist/Winc-personal-macos-arm64.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

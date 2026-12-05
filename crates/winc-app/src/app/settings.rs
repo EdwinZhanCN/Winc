@@ -11,6 +11,7 @@ mod fields;
 mod fonts;
 mod formatters;
 mod headers;
+mod icon_themes;
 mod import_theme;
 mod lists;
 pub(super) mod shortcuts;
@@ -48,6 +49,8 @@ pub struct SettingsState {
     replace_theme: Option<PathBuf>,
     /// 关闭设置或选择另一来源后丢弃前一次读取。
     theme_read: Option<std::sync::mpsc::Receiver<import_theme::ReadResult>>,
+    /// 「文件图标」一组的状态。
+    pub(crate) icons: icon_themes::IconState,
     /// 浮层是否打开。
     ///
     /// 打开时覆盖整个窗口，键盘和鼠标都先交给浮层。
@@ -218,6 +221,7 @@ impl App {
         self.finish_name_input();
 
         self.settings.open = true;
+        self.refresh_icon_themes();
         self.settings.motion = self
             .clock(super::animation::DIALOG_IN)
             .map(|clock| (true, clock));
