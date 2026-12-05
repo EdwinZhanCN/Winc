@@ -20,14 +20,15 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      WINC_UPDATE_CHANNELS: ""
-      WINC_UPDATE_PUBLIC_KEY: ""
+      WINC_UPDATE_PUBLIC_KEY: ${{ vars.WINC_PERSONAL_UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Install repository Rust toolchain
         run: rustup toolchain install
+      - name: Validate signed feed and build numbering
+        run: node --test .github/personal-macos/feed.test.mjs
       - name: Validate icon theme support
         run: cargo test --locked -p winc-app icon_theme
       - name: Bundle Apple silicon app and disk image
@@ -39,15 +40,31 @@ jobs:
           rustup target add "$target"
           cargo build --locked --release --target "$target" -p winc -p winc-pty
           cargo xtask server linux darwin
+          feed_base=https://github.com/EdwinZhanCN/Winc/releases/latest/download
+          if [[ -n "$WINC_UPDATE_PUBLIC_KEY" ]]; then
+            [[ "$WINC_UPDATE_PUBLIC_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]
+            export WINC_UPDATE_CHANNELS="personal=$feed_base"
+          fi
           cargo xtask app --target "$target" --no-build
           app="target/$target/release/bundle/winc.app"
           [[ "$(lipo -archs "$app/Contents/MacOS/winc")" == arm64 ]]
           [[ "$(lipo -archs "$app/Contents/MacOS/winc-pty")" == arm64 ]]
-          codesign --verify --deep --strict "$app"
-          if /usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$app/Contents/Info.plist" >/dev/null 2>&1; then
-            echo "::error::Personal builds must not inherit the upstream update feed."
+          plist="$app/Contents/Info.plist"
+          plistbuddy=/usr/libexec/PlistBuddy
+          if [[ -n "$WINC_UPDATE_PUBLIC_KEY" ]]; then
+            version="$(node .github/personal-macos/feed.mjs version "$GITHUB_RUN_NUMBER")"
+            "$plistbuddy" -c "Set :CFBundleVersion $version" "$plist"
+            [[ "$("$plistbuddy" -c 'Print :SUFeedURL' "$plist")" == "$feed_base/appcast-macos-arm64.xml" ]]
+            [[ "$("$plistbuddy" -c 'Print :SUPublicEDKey' "$plist")" == "$WINC_UPDATE_PUBLIC_KEY" ]]
+            [[ "$("$plistbuddy" -c 'Print :SURequireSignedFeed' "$plist")" == true ]]
+            [[ "$("$plistbuddy" -c 'Print :SUVerifyUpdateBeforeExtraction' "$plist")" == true ]]
+            [[ "$("$plistbuddy" -c 'Print :SUAllowsAutomaticUpdates' "$plist")" == false ]]
+            codesign --force --sign - "$app"
+          elif "$plistbuddy" -c 'Print :SUFeedURL' "$plist" >/dev/null 2>&1; then
+            echo "::error::Artifact-only builds must not inherit any update feed."
             exit 1
           fi
+          codesign --verify --deep --strict "$app"
           mkdir -p dist
           cargo xtask dmg --app "$app" --output "$PWD/dist/Winc-personal-macos-arm64.dmg"
           hdiutil verify dist/Winc-personal-macos-arm64.dmg
@@ -58,3 +75,75 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+  sign-feed:
+    needs: apple-silicon
+    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/personal/macos' && vars.WINC_PERSONAL_UPDATE_PUBLIC_KEY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: personal-macos-signing
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/personal-macos
+      - uses: actions/download-artifact@v8
+        with:
+          name: Winc-personal-macos-arm64
+          path: signed
+      - name: Sign disk image and feed
+        env:
+          WINC_PERSONAL_UPDATE_PRIVATE_KEY: ${{ secrets.WINC_PERSONAL_UPDATE_PRIVATE_KEY }}
+          WINC_PERSONAL_UPDATE_PUBLIC_KEY: ${{ vars.WINC_PERSONAL_UPDATE_PUBLIC_KEY }}
+        run: node .github/personal-macos/feed.mjs sign signed
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Winc-personal-macos-signed
+          path: signed/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: sign-feed
+    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/personal/macos' && vars.WINC_PERSONAL_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Winc-personal-macos-signed
+          path: signed
+      - name: Publish complete release and advance the update feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="personal-macos-$GITHUB_RUN_NUMBER"
+          dmg=signed/Winc-personal-macos-arm64.dmg
+          feed=signed/appcast-macos-arm64.xml
+          test -s "$dmg" && test -s "$feed"
+          latest="$(gh release list --limit 100 --json tagName,isDraft \
+            --jq '[.[] | select(.isDraft == false) | .tagName | select(test("^personal-macos-[0-9]+$")) | sub("^personal-macos-"; "") | tonumber] | max // 0')"
+          if (( latest > GITHUB_RUN_NUMBER )); then
+            echo "Skipping older build; latest personal release is $latest."
+            exit 0
+          fi
+          if (( latest == GITHUB_RUN_NUMBER )); then
+            echo "This build is already published; published assets are immutable."
+            exit 0
+          fi
+          if gh release view "$tag" --json isDraft,targetCommitish > "$RUNNER_TEMP/release.json" 2>/dev/null; then
+            jq -e --arg commit "$GITHUB_SHA" '.isDraft == true and .targetCommitish == $commit' "$RUNNER_TEMP/release.json"
+          else
+            gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" \
+              --title "Winc Personal macOS · build $GITHUB_RUN_NUMBER" \
+              --notes "Apple silicon personal build from $GITHUB_SHA. Ad-hoc signed, not Apple-notarized."
+          fi
+          gh release upload "$tag" "$dmg" "$feed" --clobber
+          gh release view "$tag" --json assets --jq '.assets | length' | grep -qx 2
+          gh release edit "$tag" --draft=false --latest
