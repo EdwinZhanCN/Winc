@@ -4,6 +4,23 @@ on:
   push:
     branches: [personal/macos]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish after a verified upstream merge
+        type: boolean
+        default: false
+      expected_sha:
+        description: Exact tested personal branch commit
+        type: string
+        required: false
+      upstream_tag:
+        description: Official upstream release tag
+        type: string
+        required: false
+      routing_only:
+        description: Verify cross-workflow routing without building or publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,8 +30,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-dispatch:
+    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/personal/macos' && github.event_name == 'workflow_dispatch' && inputs.routing_only
+    runs-on: ubuntu-24.04
+    env:
+      EXPECTED_SHA: ${{ inputs.expected_sha }}
+    steps:
+      - name: Verify this dispatch selected the pinned ref and did not ask to publish
+        if: '!inputs.publish'
+        run: test -n "$EXPECTED_SHA" && test "$GITHUB_SHA" = "$EXPECTED_SHA"
+
   apple-silicon:
-    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/personal/macos'
+    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/personal/macos' && !(github.event_name == 'workflow_dispatch' && inputs.routing_only)
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -106,7 +133,12 @@ jobs:
 
   publish:
     needs: sign-feed
-    if: github.repository == 'EdwinZhanCN/Winc' && github.ref == 'refs/heads/personal/macos' && vars.WINC_PERSONAL_PUBLISH == 'true'
+    if: >-
+      github.repository == 'EdwinZhanCN/Winc' &&
+      github.ref == 'refs/heads/personal/macos' &&
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      inputs.expected_sha == github.sha &&
+      (github.actor == 'github-actions[bot]' || github.actor == github.repository_owner)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -121,8 +153,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          UPSTREAM_RELEASE: ${{ inputs.upstream_tag }}
+          VERIFIED_SHA: ${{ inputs.expected_sha }}
         run: |
           set -euo pipefail
+          [[ "$UPSTREAM_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$VERIFIED_SHA" == "$GITHUB_SHA" ]]
+          latest_tag="$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')"
+          [[ "$latest_tag" =~ ^personal-macos-[1-9][0-9]*$ ]] ||
+            { echo "::error::Current latest release is not on the personal update channel."; exit 1; }
           tag="personal-macos-$GITHUB_RUN_NUMBER"
           dmg=signed/Winc-personal-macos-arm64.dmg
           feed=signed/appcast-macos-arm64.xml
@@ -142,8 +181,13 @@ jobs:
           else
             gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" \
               --title "Winc Personal macOS · build $GITHUB_RUN_NUMBER" \
-              --notes "Apple silicon personal build from $GITHUB_SHA. Ad-hoc signed, not Apple-notarized."
+              --notes "Upstream $UPSTREAM_RELEASE. Apple silicon personal build from $GITHUB_SHA. Ad-hoc signed, not Apple-notarized."
           fi
           gh release upload "$tag" "$dmg" "$feed" --clobber
           gh release view "$tag" --json assets --jq '.assets | length' | grep -qx 2
           gh release edit "$tag" --draft=false --latest
+          base="https://github.com/$GH_REPO/releases"
+          curl -fsSL --retry 5 --retry-all-errors "$base/latest/download/appcast-macos-arm64.xml" -o "$RUNNER_TEMP/public-appcast.xml"
+          curl -fsSL --retry 5 --retry-all-errors "$base/download/$tag/Winc-personal-macos-arm64.dmg" -o "$RUNNER_TEMP/public-installer.dmg"
+          cmp "$feed" "$RUNNER_TEMP/public-appcast.xml"
+          cmp "$dmg" "$RUNNER_TEMP/public-installer.dmg"
