@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: personal-macos-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   apple-silicon:
