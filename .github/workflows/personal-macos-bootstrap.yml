@@ -1,4 +1,4 @@
-name: Publish verified personal macOS bootstrap
+name: Publish verified personal macOS upgrade test
 
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Verify and publish the exact CI-tested bootstrap
+      - name: Verify and publish the exact CI-tested upgrade candidate
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -24,10 +24,10 @@ jobs:
           UPDATE_PUBLIC_KEY: ${{ vars.WINC_PERSONAL_UPDATE_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          run_id=47540751906
-          artifact_id=15941454156
-          source=48d1ead83377195779ca6ab71bbc98de78c28c27
-          tag=personal-macos-2
+          run_id=47543987680
+          artifact_id=15943177448
+          source=a583a526028147e6c5248291d85caa76681c794c
+          tag=personal-macos-3
           feed=appcast-macos-arm64.xml
           dmg=Winc-personal-macos-arm64.dmg
           base="https://github.com/$GH_REPO/releases"
@@ -35,7 +35,7 @@ jobs:
           gh api "repos/$GH_REPO/actions/runs/$run_id" |
             jq -e --arg sha "$source" '.head_sha == $sha and .head_branch == "personal/macos" and .conclusion == "success"'
           gh api "repos/$GH_REPO/actions/artifacts/$artifact_id/zip" > verified.zip
-          printf '%s  %s\n' 2efb95ac9216ce4ed14e2fa0af647ae718457b1567441d493d9370db4523878e verified.zip | sha256sum -c -
+          printf '%s  %s\n' f30b00a9de56b194dca56398f67df648057dcbd8ed19d3849e5b7d8fda1e69ae verified.zip | sha256sum -c -
           unzip -p verified.zip "$feed" > "$feed"
           unzip -p verified.zip "$dmg" > "$dmg"
           node --input-type=module - "$feed" "$dmg" "$base/download/$tag/$dmg" <<'JS'
@@ -53,7 +53,7 @@ jobs:
           assert.equal(publicBytes.length, 32);
           const key = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100','hex'), publicBytes]), format: 'der', type: 'spki' });
           assert(verify(null, data, key, Buffer.from(match[1], 'base64')), 'Appcast signature failed');
-          assert.match(xml, /<sparkle:version>1\.0\.2<\/sparkle:version>/);
+          assert.match(xml, /<sparkle:version>1\.0\.3<\/sparkle:version>/);
           const item = /<enclosure url="([^"]+)" length="(\d+)"[^>]+sparkle:edSignature="([^"]+)"/.exec(xml);
           assert(item);
           const dmg = readFileSync(dmgPath);
@@ -61,9 +61,10 @@ jobs:
           assert.equal(Number(item[2]), dmg.length);
           assert(dmg.length > 0 && verify(null, dmg, key, Buffer.from(item[3], 'base64')), 'Disk image signature failed');
           JS
-          existing="$(gh release list --limit 30 --json isDraft,tagName --jq '.[] | select(.isDraft == false) | .tagName')"
-          if [[ -n "$existing" && "$existing" != "$tag" ]]; then
-            echo "A different public release exists; refusing to change its latest pointer."
+          previous=personal-macos-2
+          existing="$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')"
+          if [[ "$existing" != "$previous" && "$existing" != "$tag" ]]; then
+            echo "Latest personal release is no longer build 2; refusing to change it."
             exit 1
           fi
           if [[ "$existing" != "$tag" ]]; then
@@ -71,8 +72,8 @@ jobs:
               jq -e --arg sha "$source" '.isDraft == true and .targetCommitish == $sha' current.json
             else
               gh release create "$tag" --draft --latest=false --target "$source" \
-                --title 'Winc Personal macOS · build 2' \
-                --notes 'First signed Apple silicon personal build. Includes the VS Code / VSIX file icon theme. Ad-hoc signed, not notarized by Apple.'
+                --title 'Winc Personal macOS · build 3' \
+                --notes 'Controlled Sparkle upgrade test from personal build 2. Includes the VS Code / VSIX file icon theme. Ad-hoc signed, not notarized by Apple.'
             fi
             gh release upload "$tag" "$dmg" "$feed" --clobber
             gh release view "$tag" --json assets --jq '.assets | length' | grep -qx 2
