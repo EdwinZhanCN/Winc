@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Winc Personal Windows x64</title>
+    <item>
+      <title>Winc Personal 0.2.719</title>
+      <sparkle:version>0.2.719</sparkle:version>
+      <sparkle:shortVersionString>0.2.719</sparkle:shortVersionString>
+      <enclosure url="https://github.com/EdwinZhanCN/Winc/releases/download/personal-windows-0.2.719/Winc-personal-windows-x64-setup.exe" length="8894509" type="application/octet-stream" sparkle:os="windows" arch="x86_64" installer="nsis" sparkle:edSignature="dDNXxm3ZJnIs0b8WPjlQ0Uz4GidYOugQvZOFOZA5ICmjNy/8ZHhicCSg7V1mJlDorvF+LxV3fcgUez5MavjWBg=="/>
+    </item>
+    <item>
+      <title>Winc Personal 0.2.719</title>
+      <sparkle:version>0.2.719</sparkle:version>
+      <sparkle:shortVersionString>0.2.719</sparkle:shortVersionString>
+      <enclosure url="https://github.com/EdwinZhanCN/Winc/releases/download/personal-windows-0.2.719/Winc-personal-windows-x64.msi" length="12233502" type="application/octet-stream" sparkle:os="windows" arch="x86_64" installer="msi" sparkle:edSignature="I3kpYADSwZWdOUkkWk5e41sCf/DAr14r8BVo2VSo5YzFQ3PRuhL3S8afoFZKOsYVMb6RCRF0lETjskXM3xsLBg=="/>
+    </item>
+  </channel>
+</rss>
+<!-- sparkle-signatures:
+edSignature: 1qmfLJWiYalmEGGy5m83+vLgSXNKiUfCHtoK3UpBwswQ6PAXLZVzvhTH0d9+AO8I68DLlBORgiBb6QoZzPyUDA==
+length: 1274
+-->
