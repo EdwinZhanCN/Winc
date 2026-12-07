@@ -260,7 +260,8 @@ impl ApplicationHandler<UserEvent> for App {
         }
 
         self.relayout();
-        self.ensure_caret_visible();
+        // 恢复的视口可以不包含光标；命令行指定的位置由首帧的 run_when_loaded 定位。
+        self.clamp_scroll();
 
         // 先在尚未显示（Windows 上为遮蔽）的窗口上绘制第一帧，再显示窗口，避免出现一帧白屏。
         self.redraw();
@@ -653,7 +654,6 @@ impl App {
             UserEvent::SaveChoice(choice) => self.answer_save_prompt(choice),
             UserEvent::Overwrite(id, choice) => self.answer_overwrite(id, choice),
             UserEvent::FolderItem(path) => self.open_path(&path),
-            UserEvent::NewWindow => self.new_window(None),
             // 提示框对应的窗口可能已经关闭：找不到目标窗口时不打开。
             UserEvent::FocusFolder(path) => _ = self.focus_window_with(&path),
             // 应用层在将事件分发给窗口之前已处理。
@@ -661,6 +661,7 @@ impl App {
                 let _ = answer.send(false);
             }
             UserEvent::Opened(_)
+            | UserEvent::NewWindow
             | UserEvent::UpdateFound(_)
             | UserEvent::UpdateTick
             | UserEvent::UpdateState(_)

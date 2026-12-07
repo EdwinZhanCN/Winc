@@ -1175,6 +1175,7 @@ impl App {
                 let (held, stale) = (self.git.held_branches(), self.git.stale_branches());
                 let all = &self.git.branches;
                 let same = !in_log || self.active_log_root() == self.git.root.as_deref();
+                let web = self.web_repo(None).is_some();
                 let branches = (commit.iter().filter(|_| same).flat_map(|c| &c.refs))
                     .filter_map(|r| match r {
                         Ref::Head(name) | Ref::Branch(name) => {
@@ -1185,8 +1186,15 @@ impl App {
                     })
                     .map(|i| {
                         let running = self.git.branch.running.is_some();
-                        let ops =
-                            crate::app::git::branch::branch_ops(i, all, &held, &stale, running);
+                        let ops = crate::app::git::branch::branch_ops(
+                            i,
+                            all,
+                            &held,
+                            &stale,
+                            running,
+                            !self.git.remotes.is_empty(),
+                            web,
+                        );
                         (all[i].name.clone(), ops)
                     })
                     .collect();
@@ -1206,6 +1214,8 @@ impl App {
                 &self.git.held_branches(),
                 &self.git.stale_branches(),
                 self.git.branch.running.is_some(),
+                !self.git.remotes.is_empty(),
+                self.web_repo(None).is_some(),
             ),
             MenuTarget::TagOps(index) => {
                 crate::app::git::branch::tag_ops(*index, self.git.branch.running.is_some())

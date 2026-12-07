@@ -36,7 +36,7 @@ pub use document::progress::ReadProgress;
 pub use document::{
     ByteEdit, COPY_LIMIT, DiskChange, Document, DocumentId, EDIT_LIMIT, LARGE_FILE, OpenError,
     PictureState, PreviewKind, PreviewMode, Reading, TableState, TableView, Unsupported,
-    line_highlight_states, looks_binary, opens_as_large, size_text,
+    line_highlight_tokens, looks_binary, opens_as_large, size_text,
 };
 pub use document::{editorconfig, encoding};
 pub use editing::command::Command;
@@ -44,7 +44,9 @@ pub use editing::cursors::MAX_CURSORS;
 pub use editing::folding::{Fold, FoldCommand, Folds, LineWindow, WrapJob, WrapResult};
 pub use editing::long_lines::LineSpan;
 pub use editing::modal::ModalPattern;
-pub use editing::search::{MAX_MATCHES, Search, TextSearch};
+pub use editing::search::{
+    FIRST_SLICE as FIRST_SEARCH_SLICE, MAX_MATCHES, SLICE as SEARCH_SLICE, Search, TextSearch,
+};
 pub use editing::{paste, scopes};
 pub use navigation::bookmarks::{BookmarkMap, Bookmarks};
 pub use navigation::{bookmarks, definition, goto, keypath, links, symbols, usages};
