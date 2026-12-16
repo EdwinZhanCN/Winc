@@ -29,6 +29,45 @@ pub struct InteractiveOptions {
     pub semantic: Option<SemanticOptions>,
     /// 内联提示：不支持时为 `None`，支持时为是否可以延迟获取提示的详情。
     pub inlay_hints: Option<bool>,
+    /// 拉取诊断（`diagnosticProvider`）：不支持时为 `None`。
+    pub diagnostic: Option<DiagnosticOptions>,
+    /// 是否支持类型层次结构（`typeHierarchyProvider`）。
+    pub type_hierarchy: bool,
+}
+
+/// 服务器声明的拉取诊断选项。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiagnosticOptions {
+    /// 请求时原样带上的标识，服务器未给出时为 `None`。
+    pub identifier: Option<String>,
+    /// 一个文档的诊断是否受其他文档影响。为真时，其他文档保存后应重新请求。
+    pub inter_file: bool,
+}
+
+/// 一次文档诊断请求（`textDocument/diagnostic`）的参数。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiagnosticQuery {
+    /// 服务器声明的标识（见 [`DiagnosticOptions::identifier`]）。
+    pub identifier: Option<String>,
+    /// 该文档上一次完整结果的标识，没有时为 `None`。
+    pub previous: Option<String>,
+}
+
+/// 服务器对一个文档的诊断结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiagnosticReport {
+    /// 完整的诊断，替换该服务器此前给出的全部诊断。
+    Full {
+        /// 下次请求时作为 `previousResultId` 发送的标识。
+        result_id: Option<String>,
+        /// 全部诊断。
+        items: Vec<Diagnostic>,
+    },
+    /// 与 `previousResultId` 对应的结果相比没有变化，保留现有的诊断。
+    Unchanged {
+        /// 下次请求时作为 `previousResultId` 发送的标识。
+        result_id: String,
+    },
 }
 
 /// 内联提示的类别。
@@ -301,6 +340,14 @@ pub(super) fn options(caps: Value<'_>, provider: impl Fn(&str) -> bool) -> Inter
             .field("inlayHintProvider")
             .filter(|v| v.is_true() || v.0.starts_with('{'))
             .map(|v| flag(v, "resolveProvider")),
+        diagnostic: caps
+            .field("diagnosticProvider")
+            .filter(|v| v.0.starts_with('{'))
+            .map(|v| DiagnosticOptions {
+                identifier: v.field("identifier").and_then(Value::text),
+                inter_file: flag(v, "interFileDependencies"),
+            }),
+        type_hierarchy: provider("typeHierarchyProvider"),
         semantic: caps.field("semanticTokensProvider").and_then(|v| {
             let legend = v.field("legend")?;
             let enabled = |key| {
@@ -592,6 +639,23 @@ pub enum InteractiveRequest {
     InlayHints(Range),
     /// 获取内联提示的说明和位置。
     ResolveInlay(Box<InlayHint>),
+    /// 拉取文档的诊断。
+    Diagnostics(DiagnosticQuery),
+    /// 准备该位置的类型层次结构项（`textDocument/prepareTypeHierarchy`）。
+    PrepareTypeHierarchy(Position),
+    /// 查询类型层次结构项的父级类型与接口（`typeHierarchy/supertypes`）。
+    TypeHierarchySupertypes(TypeHierarchyItem),
+    /// 切换 C/C++/Objective-C 头文件与源文件（clangd 扩展 `textDocument/switchSourceHeader`）。
+    SwitchSourceHeader,
+}
+
+/// 准备得到的类型层次结构项，供后续 `supertypes` 请求原样回传。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeHierarchyItem {
+    /// 服务器报告的类型名称。
+    pub name: String,
+    /// 服务器返回的原始 JSON，用于保留 `data` 等私有字段。
+    pub(crate) original: String,
 }
 
 /// 其他交互请求的应答。
@@ -625,6 +689,14 @@ pub enum InteractiveResponse {
     InlayHints(Vec<InlayHint>),
     /// 补全了详情的内联提示。
     ResolvedInlay(Box<InlayHint>),
+    /// 文档的诊断结果。
+    Diagnostics(DiagnosticReport),
+    /// 准备得到的类型层次结构项，供后续 `supertypes` 请求回传。
+    TypeHierarchyItems(Vec<TypeHierarchyItem>),
+    /// 父级类型与接口的位置列表。
+    Locations(Vec<Location>),
+    /// 对应的头文件或源文件 URI，未找到时为 `None`。
+    SwitchSourceHeader(Option<String>),
 }
 
 /// 服务器发起的请求标识，保留字符串或整数的协议写法。
@@ -662,6 +734,14 @@ pub(crate) enum InteractiveKind {
     InlayHints,
     /// 内联提示详情。
     ResolvedInlay,
+    /// 文档诊断。
+    Diagnostics,
+    /// 准备类型层次结构。
+    PrepareTypeHierarchy,
+    /// 查询父级类型。
+    TypeHierarchySupertypes,
+    /// 切换头文件与源文件。
+    SwitchSourceHeader,
 }
 
 impl InteractiveRequest {
@@ -683,6 +763,10 @@ impl InteractiveRequest {
             Self::Tsserver(_) => K::Tsserver,
             Self::InlayHints(_) => K::InlayHints,
             Self::ResolveInlay(_) => K::ResolvedInlay,
+            Self::Diagnostics(_) => K::Diagnostics,
+            Self::PrepareTypeHierarchy(_) => K::PrepareTypeHierarchy,
+            Self::TypeHierarchySupertypes(_) => K::TypeHierarchySupertypes,
+            Self::SwitchSourceHeader => K::SwitchSourceHeader,
         }
     }
 
@@ -707,6 +791,9 @@ impl InteractiveRequest {
             Self::Tsserver(_) => caps.execute_command,
             Self::InlayHints(_) => caps.inlay_hints.is_some(),
             Self::ResolveInlay(hint) => caps.inlay_hints == Some(true) && hint.resolvable(),
+            Self::Diagnostics(_) => caps.diagnostic.is_some(),
+            Self::PrepareTypeHierarchy(_) | Self::TypeHierarchySupertypes(_) => caps.type_hierarchy,
+            Self::SwitchSourceHeader => true,
         }
     }
 }
@@ -736,7 +823,72 @@ pub(crate) fn interactive_response(
         K::InlayHints if value.is_null() => R::InlayHints(Vec::new()),
         K::InlayHints => R::InlayHints(value.array()?.filter_map(inlay_hint).collect()),
         K::ResolvedInlay => R::ResolvedInlay(Box::new(inlay_hint(value)?)),
+        K::Diagnostics => R::Diagnostics(report(value)?),
+        K::PrepareTypeHierarchy => R::TypeHierarchyItems(type_hierarchy_items(value)?),
+        K::TypeHierarchySupertypes => R::Locations(type_hierarchy_locations(value)?),
+        K::SwitchSourceHeader if value.is_null() => R::SwitchSourceHeader(None),
+        K::SwitchSourceHeader => R::SwitchSourceHeader(
+            value
+                .text()
+                .filter(|uri| !uri.is_empty())
+                .map(|uri| crate::server::canonical_uri(&uri)),
+        ),
     })
+}
+
+/// 解码 `textDocument/prepareTypeHierarchy` 的结果，保留每个项的原始 JSON 以便后续回传。
+fn type_hierarchy_items(value: Value<'_>) -> Option<Vec<TypeHierarchyItem>> {
+    if value.is_null() {
+        return Some(Vec::new());
+    }
+    Some(
+        value
+            .array()?
+            .filter(|item| item.0.starts_with('{'))
+            .map(|item| TypeHierarchyItem {
+                name: item.field("name").and_then(Value::text).unwrap_or_default(),
+                original: item.0.to_owned(),
+            })
+            .collect(),
+    )
+}
+
+/// 解码 `typeHierarchy/supertypes` 返回的类型项为跳转位置。
+fn type_hierarchy_locations(value: Value<'_>) -> Option<Vec<Location>> {
+    if value.is_null() {
+        return Some(Vec::new());
+    }
+    Some(
+        value
+            .array()?
+            .filter_map(|item| {
+                let uri = item.field("uri")?.text()?;
+                let span = range(item.field("range")?)?;
+                let selection = item.field("selectionRange").and_then(range).unwrap_or(span);
+                Some(Location {
+                    uri,
+                    range: span,
+                    selection,
+                    origin: None,
+                })
+            })
+            .collect(),
+    )
+}
+
+/// 解码文档诊断结果。`relatedDocuments` 不解码：客户端没有声明支持。
+fn report(value: Value<'_>) -> Option<DiagnosticReport> {
+    let result_id = value.field("resultId").and_then(Value::text);
+    match value.field("kind")?.string()?.as_ref() {
+        "full" => Some(DiagnosticReport::Full {
+            result_id,
+            items: list(value.field("items")?, diagnostic)?,
+        }),
+        "unchanged" => Some(DiagnosticReport::Unchanged {
+            result_id: result_id?,
+        }),
+        _ => None,
+    }
 }
 
 /// 解码一个内联提示；标签为空或无法解码时返回 `None`。带 `data` 的提示保留原文，供获取详情。

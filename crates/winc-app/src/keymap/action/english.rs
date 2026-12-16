@@ -1,4 +1,4 @@
-//! 命令的英文名：在命令面板中输入英文也能搜到命令。
+//! 命令的英文名与搜索别名：输入英文名或常用别名也能搜到命令。
 
 use super::*;
 
@@ -12,10 +12,16 @@ impl Action {
             GoToSymbol => "Go to Symbol in Editor",
             GoToLine => "Go to Line",
             GoToDefinition => "Go to Definition",
+            GoToImplementation => "Go to Implementation",
+            GoToSupertypes => "Go to Supertypes",
+            GoToDeclaration => "Go to Declaration",
+            GoToTypeDefinition => "Go to Type Definition",
+            SwitchHeaderSource => "Switch Header/Source",
             OpenLink => "Open Link",
             FindReferences => "Find All References",
             GoBack => "Go Back",
             GoForward => "Go Forward",
+            JumpHistory => "Show Jump History",
             Settings => "Settings",
             ExportSettings => "Export Settings",
             ImportSettings => "Import Settings",
@@ -23,6 +29,9 @@ impl Action {
             RecentNotices => "Recent Notices",
             KeyboardShortcuts => "Keyboard Shortcuts",
             RecordKeys => "Record Keys",
+            NewPlugin => "Plugins: New Plugin…",
+            EditSnippets => "Edit Snippets",
+            EditProjectSnippets => "Edit Project Snippets",
             NewFile => "New File",
             NewWindow => "New Window",
             ReloadFromDisk => "Reload All from Disk",
@@ -33,6 +42,7 @@ impl Action {
             OpenProject => "Open Project…",
             RemoteConnect => "Remote: Connect to SSH Host…",
             RemoteDisconnect => "Remote: Disconnect",
+            RemoteForwardPort => "Remote: Forward a Port…",
             OpenRecent => "Open Recent",
             ClearRecent => "Clear Recent",
             OpenRecentFile => "Open Recent File",
@@ -89,6 +99,7 @@ impl Action {
             Paste => "Paste",
             SelectAll => "Select All",
             ToggleComment => "Toggle Line Comment",
+            ToggleBlockComment => "Toggle Block Comment",
             MarkdownBold => "Markdown: Toggle Bold",
             MarkdownItalic => "Markdown: Toggle Italic",
             MarkdownCode => "Markdown: Toggle Inline Code",
@@ -124,6 +135,10 @@ impl Action {
             CursorEnd => "Cursor End",
             CursorLineStart => "Cursor Line Start",
             CursorLineEnd => "Cursor Line End",
+            CursorParagraphUp => "Cursor Paragraph Up",
+            CursorParagraphDown => "Cursor Paragraph Down",
+            SelectParagraphUp => "Select Paragraph Up",
+            SelectParagraphDown => "Select Paragraph Down",
             DeleteLeft => "Delete Left",
             DeleteRight => "Delete Right",
             DeleteAllRight => "Delete All Right",
@@ -142,6 +157,7 @@ impl Action {
             JoinLines => "Join Lines",
             ExpandSelection => "Expand Selection",
             ShrinkSelection => "Shrink Selection",
+            SelectLine => "Select Line",
             AddCursorAbove => "Add Cursor Above",
             AddCursorBelow => "Add Cursor Below",
             AddNextOccurrence => "Add Selection to Next Find Match",
@@ -172,6 +188,7 @@ impl Action {
             ConvertIndentationToTabs => "Convert Indentation to Tabs",
             DetectIndentation => "Detect Indentation from Content",
             ChangeEndOfLine => "Change End of Line Sequence",
+            InsertSnippet => "Insert Snippet…",
             ChangeLanguageMode => "Change Language Mode",
             Fold => "Fold",
             Unfold => "Unfold",
@@ -294,6 +311,7 @@ impl Action {
             GitStageFile => "Git: Stage Current File",
             GitFileHistory => "Git: Show File History",
             GitCompareWithBranch => "Git: Compare with Branch…",
+            GitCompareWithPrevious => "Git: Compare with Previous Version",
             GitSelectionHistory => "Git: Show History for Selection",
             GitBlame => "Git: Toggle Blame",
             ShowCommit => "Git: Commit",
@@ -353,6 +371,17 @@ impl Action {
             ShowPreviewOnly => "Show Preview Only",
             ToggleReadOnly => "Toggle Read-Only",
             ToggleReadOnlyAll => "Toggle Read-Only for All Files",
+        }
+    }
+
+    /// 返回命令在名称之外的搜索别名，中英文都列出，与界面语言无关。
+    ///
+    /// 别名只用于「快捷键」页和设置页的搜索，不显示。用于收录命令的常见叫法，例如「显示所有
+    /// 命令」通常称为 Command Palette。
+    pub fn aliases(self) -> &'static [&'static str] {
+        match self {
+            Action::ShowCommands => &["Command Palette", "命令面板"],
+            _ => &[],
         }
     }
 }

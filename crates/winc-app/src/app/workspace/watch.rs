@@ -26,8 +26,9 @@ type ReadBack = (DocumentId, u64, DiskBack);
 
 /// 后台对一个文档完成的一步磁盘检查。
 pub(crate) enum DiskBack {
-    /// 读到的文件元数据（文件不存在或无法访问时为 `None`），交给 `Document::check_disk_with`。
-    Checked(Option<winc_backend::fs::Metadata>),
+    /// 读到的文件元数据：成功时交给 `Document::check_disk_with`，失败时 `Err(true)` 表示文件
+    /// 已不存在（`is_absent`），`Err(false)` 表示暂时无法访问。
+    Checked(Result<winc_backend::fs::Metadata, bool>),
     /// 读到的文件内容（末尾追加的部分或整个文件），交给 `Document::apply_reread`。
     Read(DiskRead),
     /// 按用户选择的编码读到的文件内容，交给 `Document::finish_reopen_with_encoding`。
@@ -128,6 +129,13 @@ impl App {
     ///
     /// 没有事件循环（测试中）时不监视，测试直接把变化传给 [`App::apply_changes`]。
     pub(in crate::app) fn watch_folder(&mut self) {
+        if self.plugins_enabled() {
+            if self.plugins.is_none() {
+                self.plugins_config_changed();
+            } else {
+                self.load_project_plugins();
+            }
+        }
         let root = self.editor.root().map(Path::to_path_buf);
         if self.disk.watcher.as_ref().map(Watcher::root) == root.as_deref() {
             return;
@@ -207,6 +215,9 @@ impl App {
             };
             let watched = |w: &Watcher| w.root() == folder;
             if Some(folder.as_path()) == self.editor.root() {
+                if self.plugin_tracks_root() {
+                    watcher.track_root_entries(true);
+                }
                 self.disk.watcher = Some(watcher);
                 watching = true;
             } else if extra.contains(&folder) && !self.disk.extra_watchers.iter().any(watched) {
@@ -215,6 +226,7 @@ impl App {
             }
         }
         if watching {
+            self.plugin_root_changed(true, &[]);
             self.rescan_tree(|_| {});
             self.sync_documents(|_| true);
         }
@@ -245,8 +257,13 @@ impl App {
                 winc_i18n::t!("workspace-watch-limit", name = name),
             );
         }
-        if let Some(changes) = self.disk.watcher.as_ref().map(Watcher::take) {
-            self.apply_changes(changes);
+        if let Some((changes, root_changed)) = self
+            .disk
+            .watcher
+            .as_ref()
+            .map(Watcher::take_with_root_entries)
+        {
+            self.apply_workspace_changes(changes, root_changed);
         }
         let limited: Vec<PathBuf> = (self.disk.extra_watchers.iter())
             .filter(|watcher| watcher.take_limit())
@@ -305,6 +322,15 @@ impl App {
     /// - 已打开的文档：从磁盘重新读取；有未保存修改的文档提示冲突。
     /// - 全局搜索结果：重新搜索变化涉及的文件。
     pub(in crate::app) fn apply_changes(&mut self, changes: Changes) {
+        self.apply_workspace_changes(changes, false);
+    }
+
+    fn apply_workspace_changes(&mut self, changes: Changes, root_changed: bool) {
+        let git_hosts = changes.git && self.plugin_tracks_git_hosts();
+        self.plugin_root_changed(
+            root_changed || changes.rescan || changes.repository || git_hosts,
+            &changes.paths,
+        );
         if changes.is_empty() {
             return;
         }
@@ -317,6 +343,20 @@ impl App {
         }
 
         self.run_configs_changed(changes.rescan, &changes.paths);
+        if self.lsp_enabled() {
+            self.lsp_projects_changed(changes.rescan, &changes.paths);
+        }
+        if self.plugins_enabled()
+            && self.editor.root().is_some_and(|root| {
+                changes.rescan
+                    || changes
+                        .paths
+                        .contains(&winc_config::project_config_path(root))
+            })
+        {
+            self.load_project_plugins();
+        }
+        self.snippet_paths_changed(changes.rescan, &changes.paths);
         self.sync_documents(|path| changes.rescan || changes.paths.iter().any(|p| p == path));
         // 全局搜索只重搜变化涉及的文件：打开的目录较大（例如整个主目录）时，其他程序持续写入，
         // 每次都全部重搜的开销过大。只有系统报告丢失通知（`rescan`）时才全部重搜。
@@ -360,8 +400,11 @@ impl App {
             // 各文档的文件信息一次取回：远端路径由一次请求完成。
             let paths: Vec<&Path> = checks.iter().map(|(_, _, path)| path.as_path()).collect();
             let found = winc_backend::fs::metadata_many(&paths);
-            for ((id, ticket, _), metadata) in checks.iter().zip(found) {
-                let _ = sender.send((*id, *ticket, DiskBack::Checked(metadata.ok())));
+            for ((id, ticket, path), metadata) in checks.iter().zip(found) {
+                let checked = metadata.map_err(|error| {
+                    winc_backend::fs::is_absent(&error) && winc_editor::wsl::reachable(path)
+                });
+                let _ = sender.send((*id, *ticket, DiskBack::Checked(checked)));
             }
         });
     }
@@ -490,6 +533,10 @@ impl App {
         }
         if changed {
             self.panels.tree.motion = None;
+            // 正在输入名字的目标目录或原条目已被删除：关闭输入行。
+            if self.panels.name_input.is_some() && self.name_input_row().is_none() {
+                self.close_name_input();
+            }
             self.clamp_tree_scroll();
             // 换入的目录中可能又露出尚未读取的目录，随重绘的请求一并读取。
             self.request_redraw();
@@ -520,6 +567,7 @@ impl App {
         let mut rereads = Vec::new();
         let mut reencoded = Vec::new();
         let mut taken = Vec::new();
+        let mut reloaded = Vec::new();
         let active = self.editor.active().map(|d| d.id);
 
         while let Ok((id, ticket, back)) = self.disk.rereads.results.1.try_recv() {
@@ -534,11 +582,26 @@ impl App {
                 continue;
             };
             let read = match back {
-                DiskBack::Checked(metadata) => {
+                DiskBack::Checked(checked) => {
+                    let metadata = match checked {
+                        Ok(metadata) => {
+                            if doc.set_deleted_on_disk(false) {
+                                report.marked = true;
+                            }
+                            Some(metadata)
+                        }
+                        Err(absent) => {
+                            if absent && doc.set_deleted_on_disk(true) {
+                                report.marked = true;
+                            }
+                            None
+                        }
+                    };
                     match doc.check_disk_with(metadata.as_ref()) {
                         DiskSync::Reread(reread) => rereads.push((id, reread)),
                         DiskSync::Done(DiskChange::Reloaded) => {
                             report.reloaded.push(doc.name().into_owned());
+                            reloaded.push(id);
                         }
                         DiskSync::Done(DiskChange::Conflict) => {
                             report.marked = true;
@@ -569,7 +632,11 @@ impl App {
             let at_end = doc.selection.is_empty()
                 && doc.text().line_of(doc.selection.head) + 1 == doc.text().line_count();
             match doc.apply_reread(read) {
-                Ok(DiskChange::Reloaded) => report.reloaded.push(doc.name().into_owned()),
+                Ok(DiskChange::Reloaded) => {
+                    report.reloaded.push(doc.name().into_owned());
+                    reloaded.push(id);
+                    self.editor.refresh_file_association(id);
+                }
                 Ok(DiskChange::Appended) => {
                     report.changed = true;
                     if at_end {
@@ -593,6 +660,12 @@ impl App {
         }
         for (id, read) in taken {
             self.finish_take_disk_version(id, read);
+        }
+        // 重读的内容正是命令看到的那一版时（命令自己改写了文件），装回它的报错。
+        for id in reloaded {
+            if let Some(index) = self.editor.index_of(id) {
+                self.run_problems_opened(index);
+            }
         }
         self.sync_lsp_documents();
         self.report_disk(report);

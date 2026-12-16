@@ -12,10 +12,16 @@ impl Action {
             | GoToSymbol
             | GoToLine
             | GoToDefinition
+            | GoToImplementation
+            | GoToSupertypes
+            | GoToDeclaration
+            | GoToTypeDefinition
+            | SwitchHeaderSource
             | OpenLink
             | FindReferences
             | GoBack
             | GoForward
+            | JumpHistory
             | Settings
             | ExportSettings
             | ImportSettings
@@ -23,6 +29,9 @@ impl Action {
             | RecentNotices
             | KeyboardShortcuts
             | RecordKeys
+            | NewPlugin
+            | EditSnippets
+            | EditProjectSnippets
             | InstallShellCommand
             | UninstallShellCommand => Group::General,
             NewFile
@@ -33,6 +42,7 @@ impl Action {
             | SaveProjectAs
             | RemoteConnect
             | RemoteDisconnect
+            | RemoteForwardPort
             | Save
             | SaveWithoutFormatting
             | SaveAs
@@ -82,6 +92,7 @@ impl Action {
             | Paste
             | SelectAll
             | ToggleComment
+            | ToggleBlockComment
             | MarkdownBold
             | MarkdownItalic
             | MarkdownCode
@@ -117,6 +128,10 @@ impl Action {
             | CursorEnd
             | CursorLineStart
             | CursorLineEnd
+            | CursorParagraphUp
+            | CursorParagraphDown
+            | SelectParagraphUp
+            | SelectParagraphDown
             | DeleteLeft
             | DeleteRight
             | DeleteAllRight
@@ -135,6 +150,7 @@ impl Action {
             | JoinLines
             | ExpandSelection
             | ShrinkSelection
+            | SelectLine
             | AddCursorAbove
             | AddCursorBelow
             | AddNextOccurrence
@@ -166,6 +182,7 @@ impl Action {
             | DetectIndentation
             | ChangeEndOfLine
             | ChangeLanguageMode
+            | InsertSnippet
             | Fold
             | Unfold
             | ToggleFold
@@ -278,6 +295,7 @@ impl Action {
             | GitStageFile
             | GitFileHistory
             | GitCompareWithBranch
+            | GitCompareWithPrevious
             | GitSelectionHistory
             | GitBlame
             | ShowCommit
@@ -378,6 +396,7 @@ impl Action {
             | Action::GitStageFile
             | Action::GitFileHistory
             | Action::GitCompareWithBranch
+            | Action::GitCompareWithPrevious
             | Action::GitSelectionHistory
             | Action::GitBlame
             | Action::ShowCommit
@@ -427,8 +446,19 @@ impl Action {
             | Action::NextError
             | Action::PreviousError
             | Action::SendToTerminal => Some(Module::Terminal),
-            Action::RemoteConnect | Action::RemoteDisconnect => Some(Module::Remote),
-            Action::LspStart
+            Action::RemoteConnect | Action::RemoteDisconnect | Action::RemoteForwardPort => {
+                Some(Module::Remote)
+            }
+            Action::InsertSnippet
+            | Action::NewPlugin
+            | Action::EditSnippets
+            | Action::EditProjectSnippets => Some(Module::Plugins),
+            Action::GoToImplementation
+            | Action::GoToSupertypes
+            | Action::GoToDeclaration
+            | Action::GoToTypeDefinition
+            | Action::SwitchHeaderSource
+            | Action::LspStart
             | Action::LspStop
             | Action::LspRestart
             | Action::LspNextProblem

@@ -34,9 +34,11 @@ impl Cx<'_, '_> {
             false => 0.0,
         };
         let room = (width - pad * 2.0 - gutter).max(size);
-        let language = winc_syntax::find(lang);
+        // 与语言按钮的标签用同一套识别（`fence`）：别名、扩展名写法的代码块同样着色。
+        let language = winc_syntax::fence(lang);
         let tokens = language.map_or_else(Vec::new, |l| winc_syntax::highlight_block(l, text));
         let bg_at = out.len();
+        let char_start = self.chars;
         let mut top = y + pad;
         let mut first_baseline = None;
         let row = Row {
@@ -82,12 +84,19 @@ impl Cx<'_, '_> {
                 radius: 6.0,
             },
         );
+        let char_end = if self.chars > char_start && self.text.ends_with('\n') {
+            self.chars - 1
+        } else {
+            self.chars
+        };
         // 放在代码后面：按钮盖在文字上。
         out.push(Item::Code {
             rect,
             text: text.into(),
+            chars: char_start..char_end,
             diagram: false,
             command: runs_in_terminal(lang),
+            source: map.source(0).and_then(|at| u32::try_from(at).ok()),
         });
         Flow {
             height,

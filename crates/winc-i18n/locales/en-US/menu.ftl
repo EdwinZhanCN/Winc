@@ -86,11 +86,12 @@ menu-git-abort-desc = Restore the state from before the operation started
 menu-git-skip = Skip This Commit
 menu-git-skip-desc = Discard this commit’s changes and continue with the rest
 menu-git-push-ahead = { $count ->
-        [one] { $count } commit → { $upstream }
-       *[other] { $count } commits → { $upstream }
+        [one] { $count } commit → { $target }
+       *[other] { $count } commits → { $target }
     }
-menu-git-push-up-to-date = To { $upstream }, nothing to push
+menu-git-push-up-to-date = To { $target }, nothing to push
 menu-git-push-set-upstream = Push “{ $branch }” and set it as upstream
+menu-git-push-publish-to = Push “{ $branch }” to { $target }
 menu-git-pull-behind = { $count ->
         [one] { $count } commit ← { $upstream }
        *[other] { $count } commits ← { $upstream }
@@ -120,6 +121,7 @@ menu-compare-with-clipboard = Compare with Clipboard
 menu-compare-selection-with-clipboard = Compare Selection with Clipboard
 menu-compare-with-saved = Compare with Saved Version
 menu-compare-with-branch = Compare with Branch…
+menu-compare-with-previous = Compare with Previous Version
 menu-compare-with-tab = Compare with “{ $name }”
 menu-compare-with-active-tab = Compare with Current Tab
 menu-compare-with-other-tab = Compare with Other Tab
@@ -127,6 +129,7 @@ menu-download = Download…
 menu-reveal-in-tree = Reveal in File Tree
 menu-tree-collapse-all = Collapse All Folders
 menu-tree-locate = Reveal Active File
+menu-tree-filter = Filter by Name
 menu-reveal-source = Show in Source
 menu-filter-no-match = No matches
 menu-text-width = Text Width
@@ -174,6 +177,10 @@ menu-log-tag = Tag “{ $name }”
 menu-log-branch = Branch “{ $name }”
 menu-log-branches = Branches
 menu-log-tags = Tags
+menu-log-copy = Copy
+menu-log-edit-history = Edit History
+menu-log-navigate = Go To
+menu-log-show-refs = Show All Refs…
 menu-git-roll-back = Roll Back
 menu-git-stash-files = Stash…
 menu-git-ignore = Add to .gitignore
@@ -201,6 +208,7 @@ menu-log-fixup = Fixup…
 menu-log-squash-into = Squash Into…
 menu-log-squash-commits = Squash Commits…
 menu-log-squash-count = Squash { $count } Commits…
+menu-log-compare-commits = Compare These Commits
 menu-log-drop-commit = Drop Commit…
 menu-log-undo-commit = Undo Commit…
 menu-log-push-up-to = Push All up to Here…
@@ -222,6 +230,7 @@ menu-log-last-day = Last 24 Hours
 menu-log-last-days = Last { $count } Days
 menu-log-last-year = Last Year
 menu-log-author-me = Me
+menu-log-column-refs = Branches Column
 menu-log-column-author = Author
 menu-log-column-date = Date
 menu-log-column-hash = Hash
@@ -281,3 +290,27 @@ menu-hex-go-to = Go to Offset…
 menu-clear-recent = Clear Recent…
 menu-remove-from-recent = Remove from Recent
 menu-recent-rename = Rename…
+menu-pin-tab = Pin Tab
+menu-unpin-tab = Unpin Tab
+menu-recent-pin = Pin to Top
+menu-recent-unpin = Unpin
+
+menu-customize-snippet = Customize Snippet
+menu-customize-snippet-project = Customize in Project
+## Block handle menu
+
+menu-md-block-copy = Copy
+menu-md-block-cut = Cut
+menu-md-block-paste = Paste
+menu-md-block-delete = Delete
+menu-md-block-move-up = Move Up
+menu-md-block-move-down = Move Down
+menu-md-block-insert-above = Insert Block Above
+menu-md-block-insert-below = Insert Block Below
+menu-md-block-paragraph = Paragraph
+menu-md-block-callout = Convert to Callout
+menu-md-block-callout-note = Note
+menu-md-block-callout-tip = Tip
+menu-md-block-callout-important = Important
+menu-md-block-callout-warning = Warning
+menu-md-block-callout-caution = Caution

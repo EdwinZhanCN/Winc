@@ -27,7 +27,7 @@ impl App {
 
     /// 重新列出安装好的图标主题（设置中的菜单和当前选择的名字用它）。
     pub(in crate::app) fn refresh_icon_themes(&mut self) {
-        self.settings.icons.themes = self
+        self.settings.file_icon_themes.themes = self
             .icon_themes_dir()
             .map(|dir| store::installed(&dir))
             .unwrap_or_default();
@@ -49,7 +49,7 @@ impl App {
             None => t!("settings-icon-theme-winc").to_owned(),
             Some(id) => self
                 .settings
-                .icons
+                .file_icon_themes
                 .themes
                 .iter()
                 .find(|theme| &theme.id == id)
@@ -62,7 +62,7 @@ impl App {
     pub(in crate::app) fn set_icon_theme(&mut self, index: usize) {
         let id = match index {
             0 => None,
-            i => match self.settings.icons.themes.get(i - 1) {
+            i => match self.settings.file_icon_themes.themes.get(i - 1) {
                 Some(theme) => Some(theme.id.clone()),
                 None => return,
             },
@@ -82,7 +82,7 @@ impl App {
         let (Some(dir), Some(theme)) = (
             self.icon_themes_dir(),
             self.settings
-                .icons
+                .file_icon_themes
                 .themes
                 .iter()
                 .find(|t| t.id == id)
@@ -107,7 +107,7 @@ impl App {
     /// 在后台执行 `job`，完成后由 [`App::finish_icon_work`] 取回结果。
     fn icon_work(&mut self, job: impl FnOnce() -> IconWork + Send + 'static) {
         let (send, receive) = channel();
-        self.settings.icons.work.push(receive);
+        self.settings.file_icon_themes.work.push(receive);
         self.spawn_blocking_then(UserEvent::IconThemeReady, move || {
             let _ = send.send(job());
         });
@@ -144,7 +144,7 @@ impl App {
     /// 导入 VS Code 已安装的扩展中的第 `index` 个图标主题。
     pub(in crate::app) fn import_vscode_icon_theme(&mut self, index: usize) {
         let (Some(theme), Some(dir)) = (
-            self.settings.icons.imports.get(index).cloned(),
+            self.settings.file_icon_themes.imports.get(index).cloned(),
             self.icon_themes_dir(),
         ) else {
             return;
@@ -159,7 +159,7 @@ impl App {
     pub(in crate::app) fn finish_icon_work(&mut self) {
         let mut done = Vec::new();
         self.settings
-            .icons
+            .file_icon_themes
             .work
             .retain(|receiver| match receiver.try_recv() {
                 Ok(work) => {
@@ -177,7 +177,7 @@ impl App {
     fn finish_one_icon_work(&mut self, work: IconWork) {
         match work {
             IconWork::VsCode(found, errors) => {
-                self.settings.icons.imports = found;
+                self.settings.file_icon_themes.imports = found;
                 if !errors.is_empty() {
                     self.notify(NoticeKind::Warning, errors.join("\n"));
                 }
